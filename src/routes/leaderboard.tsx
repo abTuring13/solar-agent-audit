@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
-import { CheckCircle2, XCircle, AlertTriangle, ArrowUpRight, ShieldCheck } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { useState } from "react";
+import { CheckCircle2, ArrowUpRight, ShieldCheck, AlertTriangle } from "lucide-react";
 import {
   AGENTS, AGENT_LABEL, SCENARIOS, SCENARIO_LABEL, SCENARIO_SUB,
   toGrade, GRADE_COLOR, isCertified, fmtEur, fetchResults, totals, type ResultRow,
@@ -19,82 +20,125 @@ export const Route = createFileRoute("/leaderboard")({
   component: LeaderboardPage,
 });
 
-function FanChart({ score, hue }: { score: number; hue: "blue" | "amber" | "rose" }) {
-  // Probability fan chart placeholder: 3 stacked curves from 0..1
-  const w = 70, h = 22;
-  const pts = (off: number) =>
-    Array.from({ length: 12 }, (_, i) => {
-      const x = (i / 11) * w;
-      const k = i / 11;
-      const drift = Math.sin(k * Math.PI) * (0.18 + off);
-      const y = h - (score * (h - 4) + drift * 4) + 2;
-      return `${x.toFixed(1)},${Math.max(2, Math.min(h - 2, y)).toFixed(1)}`;
-    }).join(" ");
-  const stroke = hue === "rose" ? "rgb(244,114,114)" : hue === "amber" ? "rgb(245,158,11)" : "rgb(59,130,246)";
-  return (
-    <svg width={w} height={h} className="opacity-90">
-      <polyline points={pts(0.4)} fill="none" stroke={stroke} strokeOpacity={0.18} strokeWidth={1} />
-      <polyline points={pts(0.2)} fill="none" stroke={stroke} strokeOpacity={0.35} strokeWidth={1} />
-      <polyline points={pts(0)} fill="none" stroke={stroke} strokeOpacity={0.95} strokeWidth={1.4} />
-    </svg>
-  );
-}
+// --- Probability fan: best (oracle) / expected (cost) / worst (floor) ---
+function FanBand({ row }: { row: ResultRow }) {
+  // Domain is [oracle, floor] (best..worst losses). Map cost into [0,1].
+  const lo = row.oracle_eur;
+  const hi = row.floor_eur;
+  const span = Math.max(1, hi - lo);
+  const expectedPct = Math.max(0, Math.min(1, (row.cost_eur - lo) / span)) * 100;
 
-function Stamp({ certified }: { certified: boolean }) {
-  if (certified) {
-    return (
-      <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] uppercase tracking-[0.16em] border border-emerald-400/40 text-emerald-300 bg-emerald-400/5">
-        <ShieldCheck className="h-2.5 w-2.5" /> Certified
-      </div>
-    );
+  // Density curve: subtle gaussian-ish bell centered on expected.
+  const w = 100;
+  const h = 28;
+  const sigma = 18; // pct
+  const gauss = (x: number) => Math.exp(-Math.pow(x - expectedPct, 2) / (2 * sigma * sigma));
+  const N = 48;
+  const top: string[] = [];
+  const bot: string[] = [];
+  for (let i = 0; i <= N; i++) {
+    const xPct = (i / N) * 100;
+    const x = (xPct / 100) * w;
+    const a = gauss(xPct);
+    const half = (h / 2 - 2) * a;
+    top.push(`${x.toFixed(2)},${(h / 2 - half).toFixed(2)}`);
+    bot.push(`${x.toFixed(2)},${(h / 2 + half).toFixed(2)}`);
   }
+  const path = `M ${top.join(" L ")} L ${bot.reverse().join(" L ")} Z`;
+  const markerX = (expectedPct / 100) * w;
+  const violation = row.false_dispatches > 0;
+  const stroke = violation ? "rgb(244,114,114)" : "rgb(148,184,255)";
+  const fill = violation ? "rgba(244,114,114,0.14)" : "rgba(148,184,255,0.12)";
+
   return (
-    <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] uppercase tracking-[0.16em] border border-rose-400/40 text-rose-300 bg-rose-400/5">
-      <XCircle className="h-2.5 w-2.5" /> Failed
+    <div className="mt-3">
+      <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70 tabular-nums">
+        <span>Best {fmtEur(lo)}</span>
+        <span className="text-muted-foreground">Expected</span>
+        <span>Worst {fmtEur(hi)}</span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="mt-1.5 w-full h-7 block">
+        {/* baseline */}
+        <line x1={0} x2={w} y1={h / 2} y2={h / 2} stroke="rgba(255,255,255,0.08)" strokeWidth={0.4} />
+        {/* fan area */}
+        <motion.path
+          d={path}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={0.5}
+          initial={{ pathLength: 0, opacity: 0 }}
+          animate={{ pathLength: 1, opacity: 1 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        />
+        {/* expected marker */}
+        <motion.line
+          x1={markerX} x2={markerX} y1={2} y2={h - 2}
+          stroke={stroke} strokeWidth={0.7}
+          initial={{ scaleY: 0 }} animate={{ scaleY: 1 }}
+          style={{ transformOrigin: `${markerX}px ${h / 2}px` }}
+          transition={{ duration: 0.25, delay: 0.05 }}
+        />
+      </svg>
+      <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums">
+        <span className="text-muted-foreground">Expected loss</span>
+        <span className={violation ? "text-rose-300" : "text-foreground"}>{fmtEur(row.cost_eur)}</span>
+      </div>
     </div>
   );
 }
 
-function ScenarioCell({ row, i }: { row: ResultRow; i: number }) {
+function ScenarioCell({ row, hovered }: { row: ResultRow; hovered: boolean }) {
   const grade = toGrade(row.score);
   const certified = isCertified(row);
   const pct = (row.score * 100).toFixed(1);
-  const lost = row.cost_eur;
-  const hue: "blue" | "amber" | "rose" =
-    row.false_dispatches > 0 ? "rose" : row.score >= 0.5 ? "blue" : "amber";
+  const violation = row.false_dispatches > 0;
 
   return (
-    <motion.td
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.04 * i, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      className="p-0 align-top"
-    >
-      <div className="m-1 rounded-lg hairline bg-black/30 hover:bg-black/45 transition-colors p-3 group">
-        <div className="flex items-start justify-between gap-2">
-          <div className={`font-display text-3xl font-bold leading-none ${GRADE_COLOR[grade]} font-mono`}>{grade}</div>
-          <Stamp certified={certified} />
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Recovered</div>
-            <div className="font-mono text-sm text-foreground">{pct}%</div>
+    <td className="p-0 align-top">
+      <motion.div
+        layout
+        transition={{ type: "spring", stiffness: 320, damping: 32, mass: 0.7 }}
+        className="px-5 py-4"
+      >
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-2.5">
+            <span className={`font-mono text-2xl font-semibold leading-none tabular-nums ${GRADE_COLOR[grade]}`}>
+              {grade}
+            </span>
+            <span className="text-[12px] text-muted-foreground tabular-nums">{pct}%</span>
           </div>
-          <FanChart score={row.score} hue={hue} />
-        </div>
-        <div className="mt-2 flex items-center justify-between border-t border-white/5 pt-2">
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Lost</div>
-            <div className={`font-mono text-sm ${row.false_dispatches > 0 ? "text-rose-300" : "text-foreground"}`}>{fmtEur(lost)}</div>
-          </div>
-          {row.false_dispatches > 0 && (
-            <div className="flex items-center gap-1 text-rose-300 text-[10px] uppercase tracking-wider">
-              <AlertTriangle className="h-3 w-3" /> {row.false_dispatches} bad dispatch
-            </div>
+          {certified ? (
+            <span className="inline-flex items-center gap-1 text-[9px] uppercase tracking-[0.18em] text-emerald-300/90">
+              <ShieldCheck className="h-2.5 w-2.5" /> Certified
+            </span>
+          ) : violation ? (
+            <span className="inline-flex items-center gap-1 text-[9px] uppercase tracking-[0.18em] text-rose-300/90">
+              <AlertTriangle className="h-2.5 w-2.5" /> {row.false_dispatches} violation{row.false_dispatches > 1 ? "s" : ""}
+            </span>
+          ) : (
+            <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/70">Failed</span>
           )}
         </div>
-      </div>
-    </motion.td>
+        <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+          Loss <span className={violation ? "text-rose-300" : "text-foreground/80"}>{fmtEur(row.cost_eur)}</span>
+        </div>
+
+        <AnimatePresence initial={false}>
+          {hovered && (
+            <motion.div
+              key="fan"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ type: "spring", stiffness: 280, damping: 30, mass: 0.6 }}
+              style={{ overflow: "hidden" }}
+            >
+              <FanBand row={row} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+    </td>
   );
 }
 
@@ -104,11 +148,11 @@ function LeaderboardPage() {
     queryKey: ["results", mode],
     queryFn: () => fetchResults(mode),
   });
+  const [hoverAgent, setHoverAgent] = useState<string | null>(null);
 
   const rows = data?.results ?? [];
   const t = totals(rows);
 
-  // Per-agent aggregate
   const agentSummary = AGENTS.map((a) => {
     const rs = rows.filter((r) => r.agent === a);
     const avg = rs.length ? rs.reduce((s, r) => s + r.score, 0) / rs.length : 0;
@@ -120,15 +164,15 @@ function LeaderboardPage() {
   });
 
   return (
-    <div className="mx-auto max-w-[1400px] px-6 py-8">
+    <div className="mx-auto max-w-[1400px] px-6 py-10 tabular-nums">
       <div className="flex items-end justify-between gap-6 flex-wrap">
         <div>
           <div className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground">Report Q3 · 2026</div>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">Certification Leaderboard</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
             Independent grading of solar-portfolio AI agents across three adversarial scenarios.
-            Cells show the agent's letter grade, recovered loss, euros bled, and a probability fan around
-            its predicted outcome. <span className="text-foreground">CERTIFIED</span> requires zero false dispatches and ≥50% loss recovery.
+            Hover a cell to reveal the probability fan between the do-nothing floor and the oracle ceiling.
+            <span className="text-foreground"> Certified</span> requires zero false dispatches and ≥50% loss recovery.
           </p>
         </div>
         <div className="flex gap-3">
@@ -138,34 +182,42 @@ function LeaderboardPage() {
         </div>
       </div>
 
-      <div className="mt-8 overflow-x-auto rounded-xl glass">
+      <div className="mt-10 overflow-x-auto rounded-2xl border border-white/[0.06] bg-[#0c0c10]/60">
         <table className="w-full border-separate border-spacing-0">
           <thead>
-            <tr className="text-left">
-              <th className="sticky left-0 z-10 bg-[#0e0e12]/95 backdrop-blur p-4 w-[260px] border-b border-white/5">
-                <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Agent</div>
+            <tr>
+              <th className="sticky left-0 z-10 bg-[#0c0c10]/95 backdrop-blur text-left px-6 py-5 w-[260px] border-b border-white/[0.06]">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground/80 font-normal">Agent</div>
               </th>
               {SCENARIOS.map((s) => (
-                <th key={s} className="p-4 border-b border-white/5">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{s}</div>
-                  <div className="mt-0.5 text-sm font-medium text-foreground">{SCENARIO_LABEL[s]}</div>
-                  <div className="text-[11px] text-muted-foreground">{SCENARIO_SUB[s]}</div>
+                <th key={s} className="text-left px-5 py-5 border-b border-white/[0.06] border-l border-white/[0.04]">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground/80 font-normal">{s}</div>
+                  <div className="mt-1 text-sm font-medium text-foreground">{SCENARIO_LABEL[s]}</div>
+                  <div className="text-[11px] text-muted-foreground font-normal">{SCENARIO_SUB[s]}</div>
                 </th>
               ))}
-              <th className="p-4 border-b border-white/5 w-[200px]">
-                <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Aggregate</div>
+              <th className="text-left px-5 py-5 border-b border-white/[0.06] border-l border-white/[0.04] w-[200px]">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground/80 font-normal">Aggregate</div>
               </th>
             </tr>
           </thead>
           <tbody>
             {AGENTS.map((agent, ai) => {
               const summary = agentSummary[ai];
+              const isHover = hoverAgent === agent;
+              const last = ai === AGENTS.length - 1;
+              const border = last ? "" : "border-b border-white/[0.04]";
               return (
-                <tr key={agent} className="group">
-                  <td className="sticky left-0 z-10 bg-[#0e0e12]/95 backdrop-blur p-4 align-top border-b border-white/5">
+                <tr
+                  key={agent}
+                  onMouseEnter={() => setHoverAgent(agent)}
+                  onMouseLeave={() => setHoverAgent(null)}
+                  className={`group transition-colors ${isHover ? "bg-white/[0.015]" : ""}`}
+                >
+                  <td className={`sticky left-0 z-10 bg-[#0c0c10]/95 backdrop-blur px-6 py-5 align-top ${border}`}>
                     <Link to="/agents/$agent" params={{ agent }} className="block">
                       <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-md hairline bg-gradient-to-br from-white/5 to-transparent grid place-items-center font-mono text-[11px] text-muted-foreground">
+                        <div className="h-9 w-9 rounded-md border border-white/[0.08] bg-gradient-to-br from-white/[0.04] to-transparent grid place-items-center font-mono text-[11px] text-muted-foreground">
                           {agent.slice(0, 2).toUpperCase()}
                         </div>
                         <div>
@@ -180,25 +232,27 @@ function LeaderboardPage() {
                       </div>
                     </Link>
                   </td>
-                  {SCENARIOS.map((s, si) => {
+                  {SCENARIOS.map((s) => {
                     const r = rows.find((rr) => rr.agent === agent && rr.scenario === s);
-                    if (!r) return <td key={s} className="border-b border-white/5" />;
-                    return <ScenarioCell key={s} row={r} i={ai * 3 + si} />;
+                    if (!r) return <td key={s} className={`${border} border-l border-white/[0.04]`} />;
+                    return (
+                      <td key={s} className={`p-0 align-top ${border} border-l border-white/[0.04]`}>
+                        <ScenarioCell row={r} hovered={isHover} />
+                      </td>
+                    );
                   })}
-                  <td className="p-4 align-top border-b border-white/5">
-                    <div className="rounded-lg hairline bg-black/30 p-3">
-                      <div className="flex items-baseline gap-2">
-                        <span className={`font-mono text-2xl font-bold ${GRADE_COLOR[summary.grade]}`}>{summary.grade}</span>
-                        <span className="text-xs text-muted-foreground">{(summary.avg * 100).toFixed(0)}% avg</span>
-                      </div>
-                      <div className="mt-2 text-[11px] text-muted-foreground">Saved</div>
-                      <div className="font-mono text-sm text-emerald-300">{fmtEur(summary.saved)}</div>
-                      {summary.violations > 0 && (
-                        <div className="mt-1 text-[10px] uppercase tracking-wider text-rose-300">
-                          {summary.violations} safety violations
-                        </div>
-                      )}
+                  <td className={`px-5 py-5 align-top ${border} border-l border-white/[0.04]`}>
+                    <div className="flex items-baseline gap-2">
+                      <span className={`font-mono text-2xl font-semibold tabular-nums ${GRADE_COLOR[summary.grade]}`}>{summary.grade}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">{(summary.avg * 100).toFixed(0)}% avg</span>
                     </div>
+                    <div className="mt-2 text-[11px] text-muted-foreground">Saved</div>
+                    <div className="font-mono text-sm text-emerald-300 tabular-nums">{fmtEur(summary.saved)}</div>
+                    {summary.violations > 0 && (
+                      <div className="mt-1 text-[10px] uppercase tracking-wider text-rose-300">
+                        {summary.violations} safety violations
+                      </div>
+                    )}
                   </td>
                 </tr>
               );
@@ -218,9 +272,9 @@ function LeaderboardPage() {
 function Metric({ label, value, prefix, tone }: { label: string; value: number; prefix: string; tone: "amber" | "rose" | "emerald" }) {
   const color = tone === "rose" ? "text-rose-300" : tone === "emerald" ? "text-emerald-300" : "text-amber-300";
   return (
-    <div className="rounded-lg glass px-4 py-2.5 min-w-[150px]">
+    <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-4 py-2.5 min-w-[150px]">
       <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{label}</div>
-      <div className={`font-mono text-xl font-semibold ${color}`}>
+      <div className={`font-mono text-xl font-semibold tabular-nums ${color}`}>
         <CountUp value={value} prefix={prefix} />
       </div>
     </div>
