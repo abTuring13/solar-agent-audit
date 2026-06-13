@@ -29,7 +29,7 @@ export const Route = createFileRoute("/agents/$agent")({
 });
 
 function AgentReport() {
-  const { agent } = Route.useParams();
+  const agent = Route.useParams().agent as AgentId;
   const [mode] = useDataMode();
   const { data: results } = useQuery({ queryKey: ["results", mode], queryFn: () => fetchResults(mode) });
   const rows = results?.results ?? [];
