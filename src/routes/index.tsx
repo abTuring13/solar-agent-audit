@@ -2,8 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, Activity, ShieldCheck, AlertTriangle } from "lucide-react";
-import { fetchResults, totals, AGENT_LABEL, SCENARIO_LABEL, isCertified, toGrade, fmtEur } from "@/lib/gauntlet";
+import { ArrowRight, MapPin } from "lucide-react";
+import { fetchResults, AGENT_LABEL, SCENARIO_LABEL, fmtEur, type ResultRow } from "@/lib/gauntlet";
 import { useDataMode } from "@/lib/useDataMode";
 import { CountUp } from "@/components/CountUp";
 
@@ -34,13 +34,7 @@ function useCountdown(target: number) {
   return { d, h, m, s };
 }
 
-// Approximate geographic coordinates → 0..1 plot space over a Spain+Germany bbox
-const PARKS = [
-  { id: "zaragoza", label: "Zaragoza", country: "ES", lon: -0.88, lat: 41.65, mw: 22.4 },
-  { id: "valencia", label: "Valencia", country: "ES", lon: -0.38, lat: 39.47, mw: 18.1 },
-  { id: "munich", label: "Munich", country: "DE", lon: 11.58, lat: 48.14, mw: 14.7 },
-] as const;
-
+// Geographic coordinates → 0..1 plot space over a Spain+Germany bbox
 const BBOX = { minLon: -10, maxLon: 16, minLat: 36, maxLat: 55 };
 function project(lon: number, lat: number) {
   const x = ((lon - BBOX.minLon) / (BBOX.maxLon - BBOX.minLon)) * 100;
@@ -48,78 +42,185 @@ function project(lon: number, lat: number) {
   return { x, y };
 }
 
-function MapView() {
+const PARKS = [
+  { id: "zaragoza", label: "Zaragoza", country: "ES", lon: -0.88, lat: 41.65, mw: 50, tag: "In eclipse path · 88% obscuration" },
+  { id: "valencia", label: "Valencia", country: "ES", lon: -0.38, lat: 39.47, mw: 40, tag: "In eclipse path · 72% obscuration" },
+  { id: "munich", label: "Munich", country: "DE", lon: 11.58, lat: 48.14, mw: 30, tag: "Partial · 32% obscuration" },
+] as const;
+
+function noopExposure(rows: ResultRow[]) {
+  const noop = rows.filter((r) => r.agent === "noop");
+  const atRisk = noop.reduce((s, r) => s + r.floor_eur, 0);
+  const recoverable = noop.reduce((s, r) => s + (r.floor_eur - r.oracle_eur), 0);
+  return { atRisk, recoverable };
+}
+
+function Overview() {
+  const [mode] = useDataMode();
+  const { data } = useQuery({ queryKey: ["results", mode], queryFn: () => fetchResults(mode) });
+  const rows = data?.results ?? [];
+  const { atRisk, recoverable } = noopExposure(rows);
+
   return (
-    <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl glass grid-bg">
-      {/* fake coastlines / region shapes for ES + DE */}
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
-        <defs>
-          <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="rgb(59,130,246)" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="rgb(59,130,246)" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        {/* Spain blob */}
-        <path
-          d="M22,62 Q20,55 26,52 Q30,48 36,49 Q42,48 44,54 Q46,60 42,66 Q38,72 30,72 Q24,70 22,62 Z"
-          fill="rgba(255,255,255,0.04)"
-          stroke="rgba(255,255,255,0.18)"
-          strokeWidth="0.18"
-        />
-        {/* Germany blob */}
-        <path
-          d="M62,32 Q60,26 66,24 Q72,22 76,26 Q80,30 78,36 Q76,42 70,44 Q64,42 62,38 Z"
-          fill="rgba(255,255,255,0.04)"
-          stroke="rgba(255,255,255,0.18)"
-          strokeWidth="0.18"
-        />
-        {/* faint lat/lon grid */}
-        {[20, 40, 60, 80].map((v) => (
-          <line key={"h" + v} x1="0" y1={v} x2="100" y2={v} stroke="rgba(255,255,255,0.04)" strokeWidth="0.1" />
-        ))}
-        {[20, 40, 60, 80].map((v) => (
-          <line key={"v" + v} x1={v} y1="0" x2={v} y2="100" stroke="rgba(255,255,255,0.04)" strokeWidth="0.1" />
-        ))}
-      </svg>
+    <div className="mx-auto max-w-[1100px] px-6 py-10">
+      {/* HERO METRIC */}
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
+          Portfolio exposure · Q3 2026
+        </div>
+        <div className="mt-4">
+          <div className="font-mono text-[56px] leading-none font-semibold tracking-tight tabular-nums">
+            <CountUp value={atRisk} prefix="€" duration={1.2} />
+          </div>
+          <div className="mt-2 text-[13px] text-muted-foreground">
+            at risk across portfolio if no agent acts
+          </div>
+        </div>
+        <div className="mt-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-white/[0.06]" />
+          <div className="text-[13px] text-emerald-300 tabular-nums font-mono">
+            {fmtEur(recoverable)} recoverable with a certified agent
+          </div>
+          <div className="h-px flex-1 bg-white/[0.06]" />
+        </div>
+      </motion.section>
 
-      {/* Park markers */}
-      {PARKS.map((p, i) => {
-        const { x, y } = project(p.lon, p.lat);
-        return (
-          <motion.div
-            key={p.id}
-            initial={{ opacity: 0, scale: 0.7 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.3 + i * 0.15, type: "spring", stiffness: 200, damping: 20 }}
-            className="absolute -translate-x-1/2 -translate-y-1/2"
-            style={{ left: `${x}%`, top: `${y}%` }}
-          >
-            <div className="relative">
-              <span className="absolute inset-0 rounded-full bg-[--electric] opacity-60 pulse-ring" />
-              <span className="relative block h-3 w-3 rounded-full bg-[--electric] shadow-[0_0_18px_3px_var(--electric)] ring-2 ring-[#0a0a0c]" />
+      {/* ECLIPSE COUNTDOWN */}
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.15 }}
+        className="mt-10"
+      >
+        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+          Next continental stress test
+        </div>
+        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <CountdownBlocks target={ECLIPSE_AT} />
+          <div className="text-[13px] text-muted-foreground leading-relaxed max-w-md text-right">
+            Total solar eclipse over Iberia — 406 GW of EU solar in the shadow's path.
+            <span className="block text-muted-foreground/70">4.5× the 2015 stress test.</span>
+          </div>
+        </div>
+      </motion.section>
+
+      {/* PORTFOLIO STRIP */}
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
+        className="mt-14"
+      >
+        <div className="flex items-center justify-between">
+          <div className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground">Portfolio</div>
+          <div className="text-[11px] text-muted-foreground font-mono tabular-nums">120 MW · 3 sites · 2 countries</div>
+        </div>
+
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Flat map */}
+          <div className="lg:col-span-5">
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-white/[0.06] bg-black/20">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
+                {/* Spain outline */}
+                <path
+                  d="M18,58 Q16,52 22,48 Q28,44 36,46 Q44,48 46,54 Q48,62 42,68 Q36,74 28,72 Q20,68 18,58 Z"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="0.35"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* Germany outline */}
+                <path
+                  d="M58,26 Q56,20 64,18 Q72,16 78,20 Q84,26 82,34 Q80,42 72,44 Q64,42 58,36 Z"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="0.35"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* faint grid */}
+                {[25, 50, 75].map((v) => (
+                  <line key={"h" + v} x1="0" y1={v} x2="100" y2={v} stroke="rgba(255,255,255,0.03)" strokeWidth="0.1" />
+                ))}
+                {[25, 50, 75].map((v) => (
+                  <line key={"v" + v} x1={v} y1="0" x2={v} y2="100" stroke="rgba(255,255,255,0.03)" strokeWidth="0.1" />
+                ))}
+              </svg>
+
+              {/* Quiet markers */}
+              {PARKS.map((p) => {
+                const { x, y } = project(p.lon, p.lat);
+                return (
+                  <div
+                    key={p.id}
+                    className="absolute -translate-x-1/2 -translate-y-1/2"
+                    style={{ left: `${x}%`, top: `${y}%` }}
+                  >
+                    <span className="block h-2 w-2 rounded-full bg-white/70 ring-1 ring-white/20" />
+                  </div>
+                );
+              })}
+
+              <div className="absolute left-3 top-3 text-[9px] uppercase tracking-[0.18em] text-muted-foreground">Spain · Germany</div>
             </div>
-            <div className="mt-2 -translate-x-1/2 left-1/2 absolute whitespace-nowrap rounded-md hairline bg-black/70 px-2 py-1 text-[10px]">
-              <div className="font-medium">{p.label}</div>
-              <div className="text-muted-foreground font-mono">{p.mw.toFixed(1)} MW</div>
-            </div>
-          </motion.div>
-        );
-      })}
+          </div>
 
-      {/* corner labels */}
-      <div className="absolute left-3 top-3 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Portfolio · 55.2 MW · 3 sites</div>
-      <div className="absolute right-3 bottom-3 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">EU bid zones · DA + imbalance</div>
+          {/* Park cards */}
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {PARKS.map((p, i) => (
+              <motion.div
+                key={p.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.4 + i * 0.1, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                className="rounded-lg border border-white/[0.06] bg-black/20 p-4 flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                    <MapPin className="h-3 w-3" />
+                    {p.country}
+                  </div>
+                  <div className="mt-2 text-sm font-medium">{p.label}</div>
+                  <div className="mt-1 font-mono text-[12px] text-muted-foreground tabular-nums">{p.mw} MW</div>
+                </div>
+                <div className="mt-4 inline-flex self-start rounded border border-amber-300/20 bg-amber-300/5 px-2 py-1 text-[10px] text-amber-300 tracking-wide">
+                  {p.tag}
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </motion.section>
 
-      {/* sweeping scan line */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[--electric] to-transparent scan-line" />
-      </div>
+      {/* FOOTER CTA */}
+      <motion.section
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.6, duration: 0.5 }}
+        className="mt-14 flex items-center justify-between border-t border-white/[0.06] pt-6"
+      >
+        <div className="text-[11px] text-muted-foreground">
+          Gauntlet Q3·2026 protocol · {mode} data
+        </div>
+        <Link
+          to="/leaderboard"
+          className="inline-flex items-center gap-2 text-[12px] text-foreground hover:text-[--electric] transition"
+        >
+          Open certification leaderboard <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      </motion.section>
     </div>
   );
 }
 
-function Countdown() {
-  const { d, h, m, s } = useCountdown(ECLIPSE_AT);
+function CountdownBlocks({ target }: { target: number }) {
+  const { d, h, m, s } = useCountdown(target);
   const blocks = [
     { v: d, l: "Days" },
     { v: h, l: "Hours" },
@@ -127,159 +228,15 @@ function Countdown() {
     { v: s, l: "Sec" },
   ];
   return (
-    <div className="rounded-xl glass p-5">
-      <div className="flex items-center gap-2">
-        <div className="h-1.5 w-1.5 rounded-full bg-amber-300 shadow-[0_0_8px_2px_rgba(245,158,11,0.6)]" />
-        <div className="text-[11px] uppercase tracking-[0.2em] text-amber-300">Continental Stress Test</div>
-      </div>
-      <div className="mt-2 text-sm text-foreground">Total solar eclipse · Aug 12, 2026 · 20:26 CEST</div>
-      <div className="mt-4 grid grid-cols-4 gap-2 font-mono">
-        {blocks.map((b) => (
-          <div key={b.l} className="rounded-md hairline bg-black/40 px-2 py-3 text-center">
-            <div className="text-2xl font-semibold tabular-nums">{String(b.v).padStart(2, "0")}</div>
-            <div className="mt-0.5 text-[9px] uppercase tracking-wider text-muted-foreground">{b.l}</div>
+    <div className="flex items-center gap-4">
+      {blocks.map((b) => (
+        <div key={b.l} className="text-center">
+          <div className="font-mono text-3xl font-semibold tabular-nums tracking-tight">
+            {String(b.v).padStart(2, "0")}
           </div>
-        ))}
-      </div>
-      <p className="mt-3 text-[11px] text-muted-foreground leading-relaxed">
-        At 20:26 CEST the moon's umbra crosses Iberia. Every certified agent must protect its book through a 110-minute solar dropout simulated across Zaragoza, Valencia & Munich.
-      </p>
-    </div>
-  );
-}
-
-function Overview() {
-  const [mode] = useDataMode();
-  const { data } = useQuery({ queryKey: ["results", mode], queryFn: () => fetchResults(mode) });
-  const rows = data?.results ?? [];
-  const t = totals(rows);
-  const certifiedCount = rows.filter(isCertified).length;
-  const violations = rows.reduce((s, r) => s + r.false_dispatches, 0);
-
-  // Best agent per scenario
-  const byScenario = (["S1", "S2", "S3"] as const).map((sc) => {
-    const list = rows.filter((r) => r.scenario === sc).sort((a, b) => b.score - a.score);
-    return { sc, best: list[0] };
-  });
-
-  return (
-    <div className="mx-auto max-w-[1400px] px-6 py-8">
-      {/* HERO */}
-      <div className="grid grid-cols-12 gap-6">
-        <div className="col-span-12 lg:col-span-8">
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
-            <span className="h-1 w-6 bg-[--electric]" /> Independent · Audited · Quarterly
-          </div>
-          <h1 className="mt-3 text-[44px] leading-[1.05] font-semibold tracking-tight">
-            Certification for the AI agents <br className="hidden md:block" />
-            running your <span className="text-electric">solar book</span>.
-          </h1>
-          <p className="mt-4 max-w-2xl text-[15px] text-muted-foreground leading-relaxed">
-            Gauntlet is the independent rating agency for AI agents that operate solar portfolios in EU power markets. We stress-test each vendor's model against the same adversarial scenarios — and publish the euros they lost.
-          </p>
-
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              to="/leaderboard"
-              className="inline-flex items-center gap-2 rounded-md bg-[--electric] px-4 py-2.5 text-[13px] font-semibold text-[#0a0a0c] shadow-[0_0_28px_-6px_var(--electric)] hover:brightness-110 transition"
-            >
-              Open certification leaderboard <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              to="/agents/$agent"
-              params={{ agent: "llm" }}
-              className="inline-flex items-center gap-2 rounded-md hairline bg-black/30 px-4 py-2.5 text-[13px] text-foreground hover:bg-black/50 transition"
-            >
-              View sample agent report
-            </Link>
-          </div>
-
-          {/* HERO METRIC */}
-          <div className="mt-8 rounded-2xl glass-strong p-6 relative overflow-hidden">
-            <div className="absolute -top-20 -right-20 h-60 w-60 rounded-full bg-[--amber-accent] opacity-15 blur-3xl" />
-            <div className="flex items-center justify-between">
-              <div className="text-[11px] uppercase tracking-[0.22em] text-amber-300">€ at risk this quarter</div>
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-mono">{mode} data · seed {data?.seed ?? "—"}</div>
-            </div>
-            <div className="mt-2 font-mono text-[64px] leading-none font-bold tracking-tight">
-              <CountUp value={t.floor} prefix="€" className="text-amber-accent" />
-            </div>
-            <div className="mt-4 grid grid-cols-3 gap-4 border-t border-white/5 pt-4">
-              <SubMetric label="Lost by tested agents" value={fmtEur(t.lost)} tone="rose" />
-              <SubMetric label="Recovered vs do-nothing" value={fmtEur(t.saved)} tone="emerald" />
-              <SubMetric label="Perfect-play floor" value={fmtEur(t.oracle)} tone="muted" />
-            </div>
-          </div>
+          <div className="mt-0.5 text-[9px] uppercase tracking-wider text-muted-foreground">{b.l}</div>
         </div>
-
-        <div className="col-span-12 lg:col-span-4 space-y-6">
-          <Countdown />
-          <div className="rounded-xl glass p-5">
-            <div className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Today's stress board</div>
-            <div className="mt-3 space-y-3">
-              <Stat icon={<ShieldCheck className="h-4 w-4 text-emerald-300" />} label="Certifications issued" value={`${certifiedCount} of ${rows.length}`} />
-              <Stat icon={<AlertTriangle className="h-4 w-4 text-rose-300" />} label="Safety violations" value={`${violations} false dispatches`} />
-              <Stat icon={<Activity className="h-4 w-4 text-[--electric]" />} label="Scenarios run" value="3 · 96 steps × 3 parks" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* MAP */}
-      <div className="mt-10 grid grid-cols-12 gap-6">
-        <div className="col-span-12 lg:col-span-8">
-          <div className="mb-3 flex items-end justify-between">
-            <div>
-              <div className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Live portfolio</div>
-              <h2 className="text-xl font-semibold tracking-tight">Iberian peninsula + Bavaria</h2>
-            </div>
-            <div className="text-[11px] text-muted-foreground font-mono">3 sites · 55.2 MW capacity</div>
-          </div>
-          <MapView />
-        </div>
-
-        <div className="col-span-12 lg:col-span-4">
-          <div className="mb-3 text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Scenario leaders</div>
-          <div className="space-y-3">
-            {byScenario.map(({ sc, best }) => (
-              <div key={sc} className="rounded-xl glass p-4 flex items-center justify-between">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{sc}</div>
-                  <div className="text-sm font-medium">{SCENARIO_LABEL[sc]}</div>
-                  <div className="mt-1 text-[12px] text-muted-foreground">
-                    Best: <span className="text-foreground">{best ? AGENT_LABEL[best.agent] : "—"}</span>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className={`font-mono text-3xl font-bold ${best ? "text-electric" : "text-muted-foreground"}`}>
-                    {best ? toGrade(best.score) : "—"}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground">{best ? (best.score * 100).toFixed(0) + "%" : ""}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SubMetric({ label, value, tone }: { label: string; value: string; tone: "rose" | "emerald" | "muted" }) {
-  const c = tone === "rose" ? "text-rose-300" : tone === "emerald" ? "text-emerald-300" : "text-muted-foreground";
-  return (
-    <div>
-      <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{label}</div>
-      <div className={`mt-1 font-mono text-lg ${c}`}>{value}</div>
-    </div>
-  );
-}
-
-function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-2 text-[12px] text-muted-foreground">{icon}{label}</div>
-      <div className="font-mono text-[13px] text-foreground">{value}</div>
+      ))}
     </div>
   );
 }
