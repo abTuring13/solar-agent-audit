@@ -10,6 +10,78 @@ import {
 import { useDataMode } from "@/lib/useDataMode";
 import { CountUp } from "@/components/CountUp";
 
+function Stamp({ certified }: { certified: boolean }) {
+  const color = certified ? "#34d399" : "#fb7185";
+  const label = certified ? "CERTIFIED" : "FAILED";
+  const sub = certified ? "AUDIT PASSED" : "AUDIT REJECTED";
+  return (
+    <motion.div
+      initial={{ scale: 1.4, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.2 }}
+      className="relative"
+      style={{ transform: "rotate(-8deg)" }}
+    >
+      <svg width="160" height="160" viewBox="0 0 160 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="80" cy="80" r="76" stroke={color} strokeWidth="2" opacity="0.35" />
+        <circle cx="80" cy="80" r="70" stroke={color} strokeWidth="1" opacity="0.25" strokeDasharray="4 4" />
+        <circle cx="80" cy="80" r="62" stroke={color} strokeWidth="1" opacity="0.15" />
+        <text
+          x="80"
+          y="56"
+          textAnchor="middle"
+          fill={color}
+          fontSize="22"
+          fontWeight="700"
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          letterSpacing="0.14em"
+          opacity="0.9"
+          style={{ textShadow: `0 0 18px ${color}44, 0 1px 2px #000000` }}
+        >
+          {label}
+        </text>
+        <text
+          x="80"
+          y="76"
+          textAnchor="middle"
+          fill={color}
+          fontSize="9"
+          fontWeight="500"
+          fontFamily="ui-sans-serif, system-ui, sans-serif"
+          letterSpacing="0.22em"
+          opacity="0.6"
+          style={{ textShadow: `0 0 8px ${color}33` }}
+        >
+          {sub}
+        </text>
+        <line x1="32" y1="86" x2="128" y2="86" stroke={color} strokeWidth="1" opacity="0.3" />
+        <text
+          x="80"
+          y="108"
+          textAnchor="middle"
+          fill={color}
+          fontSize="10"
+          fontWeight="600"
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          letterSpacing="0.1em"
+          opacity="0.75"
+          style={{ textShadow: `0 0 10px ${color}44` }}
+        >
+          GAUNTLET Q3 · 2026
+        </text>
+        {certified ? (
+          <path d="M80 118 L74 128 L86 128 Z" fill={color} opacity="0.5" />
+        ) : (
+          <>
+            <line x1="72" y1="118" x2="88" y2="132" stroke={color} strokeWidth="2.5" strokeLinecap="round" opacity="0.6" />
+            <line x1="88" y1="118" x2="72" y2="132" stroke={color} strokeWidth="2.5" strokeLinecap="round" opacity="0.6" />
+          </>
+        )}
+      </svg>
+    </motion.div>
+  );
+}
+
 export const Route = createFileRoute("/agents/$agent")({
   params: {
     parse: (raw) => {
@@ -91,20 +163,14 @@ function AgentReport() {
               <div className="mt-1 text-[12px] text-muted-foreground font-mono">runtime · {brain} · seed {results?.seed ?? "—"} · {mode}</div>
             </div>
 
-            <div className="text-right">
+            <div className="text-right flex flex-col items-end">
               <div className={`font-mono text-[120px] leading-none font-bold ${GRADE_COLOR[grade]}`}>{grade}</div>
               <div className="mt-1 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
                 {(avgScore * 100).toFixed(1)}% recovered
               </div>
-              {certified ? (
-                <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded border border-emerald-400/40 text-emerald-300 bg-emerald-400/5 text-[11px] uppercase tracking-[0.22em]">
-                  <ShieldCheck className="h-3.5 w-3.5" /> Certified
-                </div>
-              ) : (
-                <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded border border-rose-400/40 text-rose-300 bg-rose-400/5 text-[11px] uppercase tracking-[0.22em]">
-                  <XCircle className="h-3.5 w-3.5" /> Failed
-                </div>
-              )}
+              <div className="mt-4">
+                <Stamp certified={certified} />
+              </div>
             </div>
           </div>
 
