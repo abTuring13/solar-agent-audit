@@ -1,6 +1,8 @@
 // Domain types, labels, mock data, and API client for Gauntlet.
 
-export type AgentId = "noop" | "rules" | "llm" | "deepseek";
+// Agent ids are open-ended: the backend roster evolves (personas, new models),
+// so the UI derives the actual list from /results rather than hardcoding it.
+export type AgentId = string;
 export type ScenarioId = "S1" | "S2" | "S3";
 export type DataMode = "synthetic" | "real";
 
@@ -74,12 +76,21 @@ export interface EpisodeResponse {
 }
 
 // ---------------- Display labels ----------------
-export const AGENT_LABEL: Record<AgentId, string> = {
+export const AGENT_LABEL: Record<string, string> = {
   noop: "Do Nothing",
   rules: "Rule-based",
-  llm: "LLM Worker",
+  llm: "Reference",
+  claude: "Claude Sonnet",
+  "ds-aggressive": "DeepSeek · Aggressive",
+  "ds-balanced": "DeepSeek · Balanced",
+  "ds-cautious": "DeepSeek · Cautious",
   deepseek: "DeepSeek",
 };
+
+// Falls back to the raw id so an unknown new agent still renders sensibly.
+export function agentLabel(id: string): string {
+  return AGENT_LABEL[id] ?? id;
+}
 
 export const SCENARIO_LABEL: Record<ScenarioId, string> = {
   S1: "Cloud-front bust",
@@ -93,7 +104,14 @@ export const SCENARIO_SUB: Record<ScenarioId, string> = {
   S3: "Aug 12, 2026 — continental",
 };
 
-export const AGENTS: AgentId[] = ["noop", "rules", "llm", "deepseek"];
+// Canonical display order. Unknown agents (future additions) sort to the end.
+export const AGENTS: AgentId[] = ["noop", "rules", "llm", "claude", "ds-aggressive", "ds-balanced", "ds-cautious"];
+export function orderAgents(ids: string[]): string[] {
+  return [...ids].sort((a, b) => {
+    const ia = AGENTS.indexOf(a), ib = AGENTS.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+}
 export const SCENARIOS: ScenarioId[] = ["S1", "S2", "S3"];
 
 // ---------------- Grading ----------------

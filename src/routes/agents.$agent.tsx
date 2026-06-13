@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { ArrowLeft, Download, CheckCircle2, XCircle, AlertTriangle, ShieldCheck } from "lucide-react";
 import {
-  AGENTS, AGENT_LABEL, SCENARIOS, SCENARIO_LABEL, SCENARIO_SUB,
+  AGENTS, agentLabel, SCENARIOS, SCENARIO_LABEL, SCENARIO_SUB,
   toGrade, GRADE_COLOR, isCertified, fmtEur, fetchResults, fetchEpisode, agentRows,
   type AgentId,
 } from "@/lib/gauntlet";
@@ -93,8 +93,8 @@ export const Route = createFileRoute("/agents/$agent")({
   },
   head: ({ params }) => ({
     meta: [
-      { title: `${AGENT_LABEL[params.agent as AgentId]} — Certification Report` },
-      { name: "description", content: `Gauntlet audit certificate for ${AGENT_LABEL[params.agent as AgentId]}.` },
+      { title: `${agentLabel(params.agent)} — Certification Report` },
+      { name: "description", content: `Gauntlet audit certificate for ${agentLabel(params.agent)}.` },
     ],
   }),
   component: AgentReport,
@@ -131,7 +131,7 @@ function AgentReport() {
               params={{ agent: a }}
               className={`px-3 py-1.5 rounded-md text-[12px] transition ${a === agent ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
-              {AGENT_LABEL[a]}
+              {agentLabel(a)}
             </Link>
           ))}
           <button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-md bg-[--electric] text-[#0a0a0c] px-3 py-1.5 text-[12px] font-semibold hover:brightness-110">
@@ -159,7 +159,7 @@ function AgentReport() {
                 Gauntlet · Audit & Certification
               </div>
               <div className="mt-4 text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Certificate of Performance</div>
-              <h1 className="mt-1 text-4xl font-semibold tracking-tight">{AGENT_LABEL[agent]}</h1>
+              <h1 className="mt-1 text-4xl font-semibold tracking-tight">{agentLabel(agent)}</h1>
               <div className="mt-1 text-[12px] text-muted-foreground font-mono">runtime · {brain} · seed {results?.seed ?? "—"} · {mode}</div>
             </div>
 
@@ -281,7 +281,7 @@ function AgentReport() {
         {/* FOOTER seal */}
         <div className="p-8 border-t border-white/5 flex items-center justify-between">
           <div className="text-[11px] text-muted-foreground leading-relaxed max-w-xl">
-            This certificate attests that <span className="text-foreground">{AGENT_LABEL[agent]}</span> was evaluated under the Gauntlet Q3·2026 protocol across {aRows.length} scenarios. Score formula: (floor − cost) ÷ (floor − oracle). Certification requires zero false dispatches and ≥50% loss recovery on every scenario.
+            This certificate attests that <span className="text-foreground">{agentLabel(agent)}</span> was evaluated under the Gauntlet Q3·2026 protocol across {aRows.length} scenarios. Score formula: (floor − cost) ÷ (floor − oracle). Certification requires zero false dispatches and ≥50% loss recovery on every scenario.
           </div>
           <div className="text-right">
             <div className="font-mono text-[11px] text-muted-foreground">Issued · {new Date().toISOString().slice(0, 10)}</div>

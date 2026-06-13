@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useState } from "react";
 import { CheckCircle2, ArrowUpRight, ShieldCheck, AlertTriangle } from "lucide-react";
 import {
-  AGENTS, AGENT_LABEL, SCENARIOS, SCENARIO_LABEL, SCENARIO_SUB,
+  agentLabel, orderAgents, SCENARIOS, SCENARIO_LABEL, SCENARIO_SUB,
   toGrade, GRADE_COLOR, isCertified, fmtEur, fetchResults, fetchMc, totals,
   type ResultRow, type McResponse,
 } from "@/lib/gauntlet";
@@ -229,7 +229,10 @@ function LeaderboardPage() {
   const rows = data?.results ?? [];
   const t = totals(rows);
 
-  const agentSummary = AGENTS.map((a) => {
+  // Roster is whatever the backend served, in canonical order.
+  const agents = orderAgents([...new Set(rows.map((r) => r.agent))]);
+
+  const agentSummary = agents.map((a) => {
     const rs = rows.filter((r) => r.agent === a);
     const avg = rs.length ? rs.reduce((s, r) => s + r.score, 0) / rs.length : 0;
     const lost = rs.reduce((s, r) => s + r.cost_eur, 0);
@@ -278,10 +281,10 @@ function LeaderboardPage() {
             </tr>
           </thead>
           <tbody>
-            {AGENTS.map((agent, ai) => {
+            {agents.map((agent, ai) => {
               const summary = agentSummary[ai];
               const isHover = hoverAgent === agent;
-              const last = ai === AGENTS.length - 1;
+              const last = ai === agents.length - 1;
               const border = last ? "" : "border-b border-white/[0.04]";
               return (
                 <tr
@@ -297,7 +300,7 @@ function LeaderboardPage() {
                           {agent.slice(0, 2).toUpperCase()}
                         </div>
                         <div>
-                          <div className="font-medium text-[15px] tracking-tight">{AGENT_LABEL[agent]}</div>
+                          <div className="font-medium text-[15px] tracking-tight">{agentLabel(agent)}</div>
                           <div className="text-[11px] text-muted-foreground font-mono">
                             {rows.find((r) => r.agent === agent)?.brain ?? "—"}
                           </div>

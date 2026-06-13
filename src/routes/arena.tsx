@@ -23,9 +23,11 @@ export const Route = createFileRoute("/arena")({
 
 type Side = "left" | "right";
 
+// Live /simulate runs the deterministic mock brain only, so the real-model
+// personas (claude, ds-*) aren't arena fighters — they appear on the leaderboard.
 const FIGHTERS: { id: string; label: string }[] = [
   { id: "rules", label: "Rule-based" },
-  { id: "llm", label: "LLM Worker" },
+  { id: "llm", label: "Reference" },
   { id: "noop", label: "Do Nothing" },
   { id: "human", label: "You (judge)" },
 ];
