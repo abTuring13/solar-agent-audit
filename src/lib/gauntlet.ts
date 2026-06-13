@@ -206,6 +206,65 @@ export async function fetchEpisode(scenario: ScenarioId, agent: AgentId, mode: D
   }
 }
 
+// ---------------- Arena / live simulate ----------------
+export type ParkId = keyof ParkMap;
+export const PARK_LIST: ParkId[] = ["zaragoza", "valencia", "munich"];
+export const PARK_LABEL: Record<ParkId, string> = {
+  zaragoza: "Zaragoza",
+  valencia: "Valencia",
+  munich: "Munich",
+};
+
+export interface ChaosFault { park: ParkId; step: number; magnitude?: number; }
+export interface ChaosClouds { park: ParkId; start_step: number; end_step: number; depth?: number; }
+export interface HumanAction { k: number; type: "trade" | "dispatch_crew"; park: ParkId; delta_mw?: number; hours?: number; }
+
+export interface SimRequest {
+  scenario: ScenarioId;
+  agent: string; // noop | rules | llm | human
+  seed?: number;
+  data?: DataMode;
+  faults?: ChaosFault[];
+  clouds?: ChaosClouds[];
+  human_actions?: HumanAction[];
+}
+
+// Live arena simulate. No mock fallback — the arena requires the backend on :8000.
+export async function simulate(req: SimRequest): Promise<EpisodeResponse> {
+  const res = await fetch(`${API_BASE_URL}/simulate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) throw new Error(`simulate ${res.status}`);
+  return (await res.json()) as EpisodeResponse;
+}
+
+export function sumParks(rec: ParkMap): number {
+  return rec.zaragoza + rec.valencia + rec.munich;
+}
+
+// ---------------- Monte Carlo (robustness distributions) ----------------
+export interface McSummary { mean: number; p10: number; n: number; }
+export interface McResponse {
+  scenario: ScenarioId;
+  seed0: number;
+  n: number;
+  summary: Record<string, McSummary>;
+  scores: Record<string, number[]>;
+}
+
+// Returns null (not throws) when no MC run exists — e.g. real-data mode.
+export async function fetchMc(scenario: ScenarioId): Promise<McResponse | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/mc/${scenario}`, { signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return null;
+    return (await res.json()) as McResponse;
+  } catch {
+    return null;
+  }
+}
+
 // ---------------- Aggregations ----------------
 export function totals(rows: ResultRow[]) {
   const lost = rows.reduce((s, r) => s + r.cost_eur, 0);

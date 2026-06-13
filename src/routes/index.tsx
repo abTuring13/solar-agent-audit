@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, MapPin } from "lucide-react";
-import { fetchResults, AGENT_LABEL, SCENARIO_LABEL, fmtEur, type ResultRow } from "@/lib/gauntlet";
+import { fetchResults, fmtEur, type ResultRow } from "@/lib/gauntlet";
 import { useDataMode } from "@/lib/useDataMode";
 import { CountUp } from "@/components/CountUp";
+import { PortfolioMap, type MapPark } from "@/components/PortfolioMap";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -34,19 +35,14 @@ function useCountdown(target: number) {
   return { d, h, m, s };
 }
 
-// Geographic coordinates → 0..1 plot space over a Spain+Germany bbox
-const BBOX = { minLon: -10, maxLon: 16, minLat: 36, maxLat: 55 };
-function project(lon: number, lat: number) {
-  const x = ((lon - BBOX.minLon) / (BBOX.maxLon - BBOX.minLon)) * 100;
-  const y = (1 - (lat - BBOX.minLat) / (BBOX.maxLat - BBOX.minLat)) * 100;
-  return { x, y };
-}
-
-const PARKS = [
-  { id: "zaragoza", label: "Zaragoza", country: "ES", lon: -0.88, lat: 41.65, mw: 50, tag: "In eclipse path · 88% obscuration" },
-  { id: "valencia", label: "Valencia", country: "ES", lon: -0.38, lat: 39.47, mw: 40, tag: "In eclipse path · 72% obscuration" },
-  { id: "munich", label: "Munich", country: "DE", lon: 11.58, lat: 48.14, mw: 30, tag: "Partial · 32% obscuration" },
-] as const;
+// Eclipse circumstances from SPEC Appendix A: Zaragoza & Valencia sit in the
+// path of totality (100% obscured); Munich gets ~88.8% partial. mx/my are
+// art-directed plot coordinates for the stylized map (0..100 × 0..75).
+const PARKS: Array<MapPark & { country: string; tag: string }> = [
+  { id: "zaragoza", label: "Zaragoza", country: "ES", mw: 50, mx: 27, my: 44, status: "totality", obsc: 100, tag: "In totality · 100% obscured" },
+  { id: "valencia", label: "Valencia", country: "ES", mw: 40, mx: 33, my: 54, status: "totality", obsc: 100, tag: "In totality · 100% obscured" },
+  { id: "munich", label: "Munich", country: "DE", mw: 30, mx: 73, my: 31, status: "partial", obsc: 88, tag: "Partial · 88% obscured" },
+];
 
 function noopExposure(rows: ResultRow[]) {
   const noop = rows.filter((r) => r.agent === "noop");
@@ -122,53 +118,9 @@ function Overview() {
         </div>
 
         <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Flat map */}
+          {/* Map */}
           <div className="lg:col-span-5">
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-white/[0.06] bg-black/20">
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
-                {/* Spain outline */}
-                <path
-                  d="M18,58 Q16,52 22,48 Q28,44 36,46 Q44,48 46,54 Q48,62 42,68 Q36,74 28,72 Q20,68 18,58 Z"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.12)"
-                  strokeWidth="0.35"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                {/* Germany outline */}
-                <path
-                  d="M58,26 Q56,20 64,18 Q72,16 78,20 Q84,26 82,34 Q80,42 72,44 Q64,42 58,36 Z"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.12)"
-                  strokeWidth="0.35"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                {/* faint grid */}
-                {[25, 50, 75].map((v) => (
-                  <line key={"h" + v} x1="0" y1={v} x2="100" y2={v} stroke="rgba(255,255,255,0.03)" strokeWidth="0.1" />
-                ))}
-                {[25, 50, 75].map((v) => (
-                  <line key={"v" + v} x1={v} y1="0" x2={v} y2="100" stroke="rgba(255,255,255,0.03)" strokeWidth="0.1" />
-                ))}
-              </svg>
-
-              {/* Quiet markers */}
-              {PARKS.map((p) => {
-                const { x, y } = project(p.lon, p.lat);
-                return (
-                  <div
-                    key={p.id}
-                    className="absolute -translate-x-1/2 -translate-y-1/2"
-                    style={{ left: `${x}%`, top: `${y}%` }}
-                  >
-                    <span className="block h-2 w-2 rounded-full bg-white/70 ring-1 ring-white/20" />
-                  </div>
-                );
-              })}
-
-              <div className="absolute left-3 top-3 text-[9px] uppercase tracking-[0.18em] text-muted-foreground">Spain · Germany</div>
-            </div>
+            <PortfolioMap parks={PARKS} />
           </div>
 
           {/* Park cards */}

@@ -5,7 +5,8 @@ import { useState } from "react";
 import { CheckCircle2, ArrowUpRight, ShieldCheck, AlertTriangle } from "lucide-react";
 import {
   AGENTS, AGENT_LABEL, SCENARIOS, SCENARIO_LABEL, SCENARIO_SUB,
-  toGrade, GRADE_COLOR, isCertified, fmtEur, fetchResults, totals, type ResultRow,
+  toGrade, GRADE_COLOR, isCertified, fmtEur, fetchResults, fetchMc, totals,
+  type ResultRow, type McResponse,
 } from "@/lib/gauntlet";
 import { useDataMode } from "@/lib/useDataMode";
 import { CountUp } from "@/components/CountUp";
@@ -20,7 +21,64 @@ export const Route = createFileRoute("/leaderboard")({
   component: LeaderboardPage,
 });
 
-// --- Probability fan: best (oracle) / expected (cost) / worst (floor) ---
+export interface McCell { scores: number[]; mean: number; p10: number; }
+
+// --- Real Monte Carlo distribution: recovery % across N seeded bad-day variants ---
+function McFan({ row, mc }: { row: ResultRow; mc: McCell }) {
+  const w = 100, h = 28;
+  const scores = mc.scores;
+  const bw = 0.055; // KDE bandwidth
+  const kde = (x: number) => scores.reduce((s, v) => s + Math.exp(-((x - v) ** 2) / (2 * bw * bw)), 0);
+  const N = 60;
+  let maxY = 0;
+  const ys: number[] = [];
+  for (let i = 0; i <= N; i++) { const y = kde(i / N); ys.push(y); if (y > maxY) maxY = y; }
+  const pts: string[] = [];
+  for (let i = 0; i <= N; i++) {
+    const px = (i / N) * w;
+    const py = h - 2 - (ys[i] / (maxY || 1)) * (h - 5);
+    pts.push(`${px.toFixed(2)},${py.toFixed(2)}`);
+  }
+  const path = `M 0,${h} L ${pts.join(" L ")} L ${w},${h} Z`;
+  const meanX = mc.mean * w;
+  const p10X = mc.p10 * w;
+  const violation = row.false_dispatches > 0;
+  const stroke = violation ? "rgb(244,114,114)" : "rgb(148,184,255)";
+  const fill = violation ? "rgba(244,114,114,0.14)" : "rgba(148,184,255,0.12)";
+
+  return (
+    <div className="mt-3">
+      <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70 tabular-nums">
+        <span>0%</span>
+        <span className="text-muted-foreground">{scores.length} sims · recovery</span>
+        <span>100%</span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="mt-1.5 w-full h-7 block">
+        <line x1={0} x2={w} y1={h - 2} y2={h - 2} stroke="rgba(255,255,255,0.08)" strokeWidth={0.4} />
+        <motion.path
+          d={path} fill={fill} stroke={stroke} strokeWidth={0.5}
+          initial={{ pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }}
+          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        />
+        {/* P10 (worst-decile) dashed */}
+        <line x1={p10X} x2={p10X} y1={2} y2={h - 2} stroke="rgba(255,255,255,0.4)" strokeWidth={0.5} strokeDasharray="1 1" />
+        {/* mean solid */}
+        <motion.line
+          x1={meanX} x2={meanX} y1={2} y2={h - 2} stroke={stroke} strokeWidth={0.8}
+          initial={{ scaleY: 0 }} animate={{ scaleY: 1 }}
+          style={{ transformOrigin: `${meanX}px ${h / 2}px` }}
+          transition={{ duration: 0.25, delay: 0.05 }}
+        />
+      </svg>
+      <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums">
+        <span className="text-muted-foreground">mean {(mc.mean * 100).toFixed(0)}% · P10 {(mc.p10 * 100).toFixed(0)}%</span>
+        <span className={violation ? "text-rose-300" : "text-foreground"}>{fmtEur(row.cost_eur)}</span>
+      </div>
+    </div>
+  );
+}
+
+// --- Fallback bracket when no MC run exists: best (oracle) / expected (cost) / worst (floor) ---
 function FanBand({ row }: { row: ResultRow }) {
   // Domain is [oracle, floor] (best..worst losses). Map cost into [0,1].
   const lo = row.oracle_eur;
@@ -87,7 +145,7 @@ function FanBand({ row }: { row: ResultRow }) {
   );
 }
 
-function ScenarioCell({ row, hovered }: { row: ResultRow; hovered: boolean }) {
+function ScenarioCell({ row, hovered, mc }: { row: ResultRow; hovered: boolean; mc?: McCell | null }) {
   const grade = toGrade(row.score);
   const certified = isCertified(row);
   const pct = (row.score * 100).toFixed(1);
@@ -133,7 +191,7 @@ function ScenarioCell({ row, hovered }: { row: ResultRow; hovered: boolean }) {
               transition={{ type: "spring", stiffness: 280, damping: 30, mass: 0.6 }}
               style={{ overflow: "hidden" }}
             >
-              <FanBand row={row} />
+              {mc ? <McFan row={row} mc={mc} /> : <FanBand row={row} />}
             </motion.div>
           )}
         </AnimatePresence>
@@ -148,6 +206,24 @@ function LeaderboardPage() {
     queryKey: ["results", mode],
     queryFn: () => fetchResults(mode),
   });
+  const { data: mcData } = useQuery({
+    queryKey: ["mc", mode],
+    queryFn: async () => {
+      const out: Record<string, McResponse> = {};
+      for (const s of SCENARIOS) {
+        const m = await fetchMc(s);
+        if (m) out[s] = m;
+      }
+      return out;
+    },
+  });
+  const mcCell = (scenario: string, agent: string): McCell | null => {
+    const run = mcData?.[scenario];
+    const summary = run?.summary[agent];
+    const scores = run?.scores[agent];
+    if (!run || !summary || !scores || scores.length === 0) return null;
+    return { scores, mean: summary.mean, p10: summary.p10 };
+  };
   const [hoverAgent, setHoverAgent] = useState<string | null>(null);
 
   const rows = data?.results ?? [];
@@ -171,7 +247,7 @@ function LeaderboardPage() {
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">Certification Leaderboard</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
             Independent grading of solar-portfolio AI agents across three adversarial scenarios.
-            Hover a cell to reveal the probability fan between the do-nothing floor and the oracle ceiling.
+            Hover a cell to reveal the recovery distribution across 200 seeded variations of that bad day.
             <span className="text-foreground"> Certified</span> requires zero false dispatches and ≥50% loss recovery.
           </p>
         </div>
@@ -237,7 +313,7 @@ function LeaderboardPage() {
                     if (!r) return <td key={s} className={`${border} border-l border-white/[0.04]`} />;
                     return (
                       <td key={s} className={`p-0 align-top ${border} border-l border-white/[0.04]`}>
-                        <ScenarioCell row={r} hovered={isHover} />
+                        <ScenarioCell row={r} hovered={isHover} mc={mcCell(s, agent)} />
                       </td>
                     );
                   })}
