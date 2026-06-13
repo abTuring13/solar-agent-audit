@@ -163,20 +163,14 @@ function AgentReport() {
               <div className="mt-1 text-[12px] text-muted-foreground font-mono">runtime · {brain} · seed {results?.seed ?? "—"} · {mode}</div>
             </div>
 
-            <div className="text-right">
+            <div className="text-right flex flex-col items-end">
               <div className={`font-mono text-[120px] leading-none font-bold ${GRADE_COLOR[grade]}`}>{grade}</div>
               <div className="mt-1 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
                 {(avgScore * 100).toFixed(1)}% recovered
               </div>
-              {certified ? (
-                <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded border border-emerald-400/40 text-emerald-300 bg-emerald-400/5 text-[11px] uppercase tracking-[0.22em]">
-                  <ShieldCheck className="h-3.5 w-3.5" /> Certified
-                </div>
-              ) : (
-                <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded border border-rose-400/40 text-rose-300 bg-rose-400/5 text-[11px] uppercase tracking-[0.22em]">
-                  <XCircle className="h-3.5 w-3.5" /> Failed
-                </div>
-              )}
+              <div className="mt-4">
+                <Stamp certified={certified} />
+              </div>
             </div>
           </div>
 
