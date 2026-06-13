@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Header } from "../components/Header";
+import { CursorTrail } from "../components/CursorTrail";
 
 function NotFoundComponent() {
   return (
@@ -117,7 +118,8 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <div className="min-h-screen flex flex-col">
+      <CursorTrail />
+      <div className="relative z-10 min-h-screen flex flex-col">
         <Header />
         <main className="flex-1"><Outlet /></main>
       </div>

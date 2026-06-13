@@ -9,6 +9,7 @@ export function Header() {
   const nav = [
     { to: "/", label: "Overview" },
     { to: "/leaderboard", label: "Certification" },
+    { to: "/arena", label: "Arena" },
     { to: "/agents/llm", label: "Reports" },
   ];
 
